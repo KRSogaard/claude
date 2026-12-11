@@ -570,7 +570,11 @@ async function recordToolResult(
   }
 }
 
-const TAB_PREFIX = 'claude: '
+const TAB_PREFIX = 'claude['
+
+function tabLabel(name: string): string {
+  return `${TAB_PREFIX}${name}]`
+}
 
 async function git($: EngineInterface, cwd: string, args: string[]): Promise<string> {
   try {
@@ -603,12 +607,12 @@ async function tabName($: EngineInterface): Promise<string> {
   }
   const commonDir = await git($, cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
   if (commonDir === '') {
-    return `${TAB_PREFIX}${lastPart(cwd)}`
+    return tabLabel(lastPart(cwd))
   }
   const branch =
     (await git($, cwd, ['branch', '--show-current'])) || (await git($, cwd, ['rev-parse', '--short', 'HEAD']))
   const repo = repoNameOf(commonDir)
-  return branch === '' ? `${TAB_PREFIX}${repo}` : `${TAB_PREFIX}${repo}:${branch}`
+  return tabLabel(branch === '' ? repo : `${repo}:${branch}`)
 }
 
 // The tab's name as tmux has it now, so a name lost to anything else (tmux, another program, an ended
