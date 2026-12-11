@@ -570,7 +570,7 @@ async function recordToolResult(
   }
 }
 
-let lastTabName: string | undefined
+const TAB_PREFIX = 'claude: '
 
 async function git($: EngineInterface, cwd: string, args: string[]): Promise<string> {
   try {
@@ -603,12 +603,25 @@ async function tabName($: EngineInterface): Promise<string> {
   }
   const commonDir = await git($, cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
   if (commonDir === '') {
-    return lastPart(cwd)
+    return `${TAB_PREFIX}${lastPart(cwd)}`
   }
   const branch =
     (await git($, cwd, ['branch', '--show-current'])) || (await git($, cwd, ['rev-parse', '--short', 'HEAD']))
   const repo = repoNameOf(commonDir)
-  return branch === '' ? repo : `${repo}:${branch}`
+  return branch === '' ? `${TAB_PREFIX}${repo}` : `${TAB_PREFIX}${repo}:${branch}`
+}
+
+// The tab's name as tmux has it now, so a name lost to anything else (tmux, another program, an ended
+// session handing the tab back) is put right on the next check.
+async function currentTabName($: EngineInterface, pane: string): Promise<string | undefined> {
+  try {
+    const ran = await $.process.run(['tmux', 'display-message', '-p', '-t', pane, '#{window_name}'], {
+      timeoutMs: 5000,
+    })
+    return ran.exitCode === 0 ? ran.stdout.trim() : undefined
+  } catch {
+    return undefined
+  }
 }
 
 async function tmuxPane($: EngineInterface): Promise<string | undefined> {
@@ -626,14 +639,11 @@ async function nameTmuxTab($: EngineInterface) {
     return
   }
   const name = await tabName($)
-  if (name === '' || name === lastTabName) {
+  if (name === '' || name === (await currentTabName($, pane))) {
     return
   }
   try {
-    const ran = await $.process.run(['tmux', 'rename-window', '-t', pane, name], { timeoutMs: 5000 })
-    if (ran.exitCode === 0) {
-      lastTabName = name
-    }
+    await $.process.run(['tmux', 'rename-window', '-t', pane, name], { timeoutMs: 5000 })
   } catch {
     // tmux is gone; the tab keeps its name.
   }
@@ -641,10 +651,9 @@ async function nameTmuxTab($: EngineInterface) {
 
 async function releaseTmuxTab($: EngineInterface) {
   const pane = await tmuxPane($)
-  if (pane === undefined || lastTabName === undefined) {
+  if (pane === undefined || !(await currentTabName($, pane))?.startsWith(TAB_PREFIX)) {
     return
   }
-  lastTabName = undefined
   try {
     await $.process.run(['tmux', 'set-option', '-w', '-t', pane, 'automatic-rename', 'on'], { timeoutMs: 5000 })
   } catch {
